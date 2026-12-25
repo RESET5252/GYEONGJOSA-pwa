@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>경조사 장부</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#4f46e5">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config = { darkMode: 'class' };
+if (localStorage.getItem('gj_theme') === 'dark' || (!localStorage.getItem('gj_theme') && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark');
+</script>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", sans-serif; }
+  input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+</style>
+</head>
+<body class="bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 min-h-screen pb-24">
+
+<header class="sticky top-0 z-30 bg-slate-100/90 dark:bg-slate-950/90 backdrop-blur border-b border-slate-200 dark:border-slate-800">
+  <div class="max-w-2xl mx-auto px-4 py-3 flex items-center gap-3">
+    <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-extrabold text-lg shrink-0">경</div>
+    <div class="flex-1 min-w-0">
+      <h1 class="font-extrabold text-lg leading-tight">경조사 장부</h1>
+      <p class="text-[11px] text-slate-500 dark:text-slate-400">축의금 · 부의금 기록</p>
+    </div>
+    <button onclick="openSyncModal()" class="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold" title="동기화·백업">동기화</button>
+    <button onclick="toggleTheme()" class="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700" title="다크모드">🌓</button>
+  </div>
+  <div class="max-w-2xl mx-auto px-4 pb-3 space-y-2">
+    <div class="relative">
+      <input id="searchInput" type="text" placeholder="이름으로 검색하면 주고받은 잔액이 보여요" oninput="render()"
+        class="w-full px-4 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+    </div>
+    <div class="flex gap-2" id="dirChips">
+      <button data-dir="all" onclick="setDir('all')" class="dir-chip flex-1 py-2 rounded-xl text-sm font-bold">전체</button>
+      <button data-dir="out" onclick="setDir('out')" class="dir-chip flex-1 py-2 rounded-xl text-sm font-bold">낸 것</button>
+      <button data-dir="in" onclick="setDir('in')" class="dir-chip flex-1 py-2 rounded-xl text-sm font-bold">받은 것</button>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-2xl mx-auto px-4 pt-4 space-y-3">
+  <section id="summary" class="grid grid-cols-3 gap-2"></section>
+  <section id="personSummary"></section>
+  <section id="list" class="space-y-2"></section>
+  <section id="yearStats" class="pt-2"></section>
+</main>
+
+<button onclick="openForm()" class="fixed bottom-5 right-5 z-30 bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold px-5 py-3.5 rounded-full shadow-lg shadow-indigo-600/30 active:scale-95 transition">+ 기록 추가</button>
+
+<!-- 입력/수정 모달 -->
+<div id="formModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
+  <div class="bg-white dark:bg-slate-900 w-full max-w-lg rounded-t-3xl sm:rounded-3xl p-5 max-h-[92vh] overflow-y-auto">
+    <div class="flex items-center justify-between mb-4">
+      <h2 id="formTitle" class="font-extrabold text-lg">기록 추가</h2>
+      <button onclick="closeForm()" class="p-2 rounded-xl text-slate-400">✕</button>
+    </div>
+    <input type="hidden" id="fId">
+    <div class="grid grid-cols-2 gap-2 mb-3">
+      <button id="fDirOut" onclick="setFormDir('out')" class="py-2.5 rounded-xl font-extrabold text-sm">낸 것</button>
+      <button id="fDirIn" onclick="setFormDir('in')" class="py-2.5 rounded-xl font-extrabold text-sm">받은 것</button>
+    </div>
+    <div class="space-y-3">
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-500 mb-1">날짜</label>
+          <input id="fDate" type="date" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-500 mb-1">종류</label>
+          <select id="fType" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option>결혼</option><option>장례</option><option>돌잔치</option><option>환갑·칠순</option><option>개업</option><option>기타</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-500 mb-1">이름</label>
+          <input id="fName" type="text" list="nameList" placeholder="홍길동" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <datalist id="nameList"></datalist>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-500 mb-1">관계</label>
+          <input id="fRel" type="text" list="relList" placeholder="직장" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <datalist id="relList"><option>직장</option><option>친구</option><option>친척</option><option>지인</option><option>기타</option></datalist>
+        </div>
+      </div>
+      <div id="balanceHint" class="hidden text-xs rounded-xl px-3 py-2 bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-semibold"></div>
+      <div>
+        <label class="block text-xs font-bold text-slate-500 mb-1">금액 (원)</label>
+        <input id="fAmount" type="number" inputmode="numeric" placeholder="100000" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-base font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500">
+        <div class="flex gap-1.5 mt-2">
+          <button onclick="setAmount(30000)" class="flex-1 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-bold">3만</button>
+          <button onclick="setAmount(50000)" class="flex-1 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-bold">5만</button>
+          <button onclick="setAmount(100000)" class="flex-1 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-bold">10만</button>
+          <button onclick="setAmount(200000)" class="flex-1 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-bold">20만</button>
+          <button onclick="setAmount(300000)" class="flex-1 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-bold">30만</button>
+        </div>
+      </div>
+      <label class="flex items-center gap-2 text-sm font-semibold py-1">
+        <input id="fAttend" type="checkbox" class="w-4 h-4 accent-indigo-600"> 직접 참석함
+      </label>
+      <div>
+        <label class="block text-xs font-bold text-slate-500 mb-1">메모</label>
+        <input id="fMemo" type="text" placeholder="장소, 전한 방식 등" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+      </div>
+    </div>
+    <div class="flex gap-2 mt-5">
+      <button id="deleteBtn" onclick="deleteItem()" class="hidden px-4 py-3 rounded-xl bg-rose-50 dark:bg-rose-950 text-rose-600 dark:text-rose-400 font-extrabold text-sm">삭제</button>
+      <button onclick="saveItem()" class="flex-1 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold">저장</button>
+    </div>
+  </div>
+</div>
+
+<!-- 동기화 모달 -->
+<div id="syncModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
+  <div class="bg-white dark:bg-slate-900 w-full max-w-lg rounded-t-3xl sm:rounded-3xl p-5 max-h-[92vh] overflow-y-auto">
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="font-extrabold text-lg">동기화 · 백업</h2>
+      <button onclick="closeSyncModal()" class="p-2 rounded-xl text-slate-400">✕</button>
+    </div>
+    <div class="space-y-4 text-sm">
+      <div>
+        <p class="font-bold mb-1">구글 시트 동기화</p>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mb-2">Apps Script 웹 앱 URL을 저장하면 폰·PC에서 같은 데이터를 쓸 수 있어요.</p>
+        <div class="flex gap-2">
+          <input id="scriptUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <button onclick="saveScriptUrl()" class="px-3 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold shrink-0">저장</button>
+        </div>
+        <div class="grid grid-cols-2 gap-2 mt-2">
+          <button onclick="pullSheet()" class="py-2.5 rounded-xl bg-indigo-600 text-white font-bold text-sm">시트에서 불러오기</button>
+          <button onclick="pushSheet()" class="py-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-sm">시트에 반영</button>
+        </div>
+        <p id="syncStatus" class="text-[11px] text-slate-400 mt-2"></p>
+        <button onclick="copyScriptCode()" class="mt-1 text-xs font-bold text-indigo-600 dark:text-indigo-400 underline">Apps Script 코드 복사</button>
+      </div>
+      <hr class="border-slate-200 dark:border-slate-800">
+      <div>
+        <p class="font-bold mb-2">CSV 백업</p>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="exportCsv()" class="py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold text-sm">CSV 다운로드</button>
+          <label class="py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold text-sm text-center cursor-pointer">CSV 가져오기
+            <input id="csvFile" type="file" accept=".csv" class="hidden" onchange="importCsv(this)">
+          </label>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const KEY_DATA = 'gj_data_v1', KEY_URL = 'gj_script_url';
+let items = [];
+let dirFilter = 'all', formDir = 'out';
+
+function safeGet(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }
+function safeSet(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
+function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function won(n){ return Number(n||0).toLocaleString('ko-KR') + '원'; }
+function today(){ const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
+
+function load(){
+  try { items = JSON.parse(safeGet(KEY_DATA) || '[]'); } catch(e){ items = []; }
+  if (!Array.isArray(items)) items = [];
+}
+function save(){ safeSet(KEY_DATA, JSON.stringify(items)); }
+
+function toggleTheme(){
+  const dark = document.documentElement.classList.toggle('dark');
+  safeSet('gj_theme', dark ? 'dark' : 'light');
+}
+
+function setDir(d){ dirFilter = d; render(); }
+
+function personBalance(name){
+  let out = 0, inn = 0;
+  items.forEach(it => { if (it.name === name) { if (it.dir === 'in') inn += +it.amount||0; else out += +it.amount||0; } });
+  return { out, inn, diff: inn - out };
+}
+
+function render(){
+  document.querySelectorAll('.dir-chip').forEach(b => {
+    const on = b.dataset.dir === dirFilter;
+    b.className = 'dir-chip flex-1 py-2 rounded-xl text-sm font-bold ' + (on
+      ? 'bg-indigo-600 text-white ring-2 ring-indigo-300 dark:ring-indigo-400'
+      : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300');
+  });
+
+  const q = document.getElementById('searchInput').value.trim();
+  const year = String(new Date().getFullYear());
+  let yOut = 0, yIn = 0;
+  items.forEach(it => { if (String(it.date).startsWith(year)) { if (it.dir === 'in') yIn += +it.amount||0; else yOut += +it.amount||0; } });
+  document.getElementById('summary').innerHTML = `
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 text-center">
+      <p class="text-[11px] font-bold text-slate-500">${year}년 낸 것</p>
+      <p class="font-extrabold text-rose-600 dark:text-rose-400 mt-0.5">${won(yOut)}</p></div>
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 text-center">
+      <p class="text-[11px] font-bold text-slate-500">${year}년 받은 것</p>
+      <p class="font-extrabold text-emerald-600 dark:text-emerald-400 mt-0.5">${won(yIn)}</p></div>
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 text-center">
+      <p class="text-[11px] font-bold text-slate-500">전체 기록</p>
+      <p class="font-extrabold mt-0.5">${items.length}건</p></div>`;
+
+  // 검색어가 정확히 한 사람과 일치하면 잔액 표시
+  const names = [...new Set(items.map(i => i.name).filter(Boolean))];
+  document.getElementById('nameList').innerHTML = names.map(n => `<option value="${esc(n)}">`).join('');
+  const exact = names.filter(n => n === q);
+  const ps = document.getElementById('personSummary');
+  if (exact.length === 1) {
+    const b = personBalance(q);
+    const msg = b.diff > 0 ? `받은 게 ${won(b.diff)} 많아요. 갚을 차례예요.`
+      : b.diff < 0 ? `낸 게 ${won(-b.diff)} 많아요.` : '주고받은 금액이 같아요.';
+    ps.innerHTML = `<div class="bg-indigo-600 text-white rounded-2xl p-4">
+      <p class="font-extrabold">${esc(q)}님과 주고받은 내역</p>
+      <p class="text-sm mt-1 opacity-90">받은 것 ${won(b.inn)} · 낸 것 ${won(b.out)}</p>
+      <p class="text-sm font-bold mt-1">${msg}</p></div>`;
+  } else ps.innerHTML = '';
+
+  let list = items.filter(it =>
+    (dirFilter === 'all' || it.dir === dirFilter) &&
+    (!q || it.name.includes(q) || (it.rel||'').includes(q) || (it.memo||'').includes(q)));
+  list.sort((a,b) => String(b.date).localeCompare(String(a.date)));
+
+  const el = document.getElementById('list');
+  if (!list.length) {
+    el.innerHTML = `<div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center">
+      <p class="font-bold text-slate-600 dark:text-slate-300">${items.length ? '조건에 맞는 기록이 없어요.' : '아직 기록이 없어요.'}</p>
+      <p class="text-xs text-slate-400 mt-1">아래 + 기록 추가로 첫 내역을 넣어 보세요.</p></div>`;
+  } else {
+    el.innerHTML = list.map(it => `
+      <article onclick="openForm('${it.id}')" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 cursor-pointer active:scale-[0.99] transition">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-1.5 mb-1">
+              <span class="text-[11px] font-bold px-2 py-0.5 rounded-md ${it.type==='장례' ? 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200' : 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'}">${esc(it.type)}</span>
+              ${it.rel ? `<span class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">${esc(it.rel)}</span>` : ''}
+              <span class="text-[11px] text-slate-400 font-medium">${esc(it.date)}</span>
+              ${it.attend ? '<span class="text-[11px] text-slate-400">· 참석</span>' : ''}
+            </div>
+            <h3 class="font-extrabold">${esc(it.name)}</h3>
+            ${it.memo ? `<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${esc(it.memo)}</p>` : ''}
+          </div>
+          <p class="font-extrabold shrink-0 ${it.dir==='in' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}">${it.dir==='in' ? '+' : '−'}${won(it.amount)}</p>
+        </div>
+      </article>`).join('');
+  }
+
+  // 연도별 통계
+  const years = {};
+  items.forEach(it => {
+    const y = String(it.date).slice(0,4); if (!y) return;
+    years[y] = years[y] || { out:0, inn:0 };
+    if (it.dir === 'in') years[y].inn += +it.amount||0; else years[y].out += +it.amount||0;
+  });
+  const ys = Object.keys(years).sort().reverse();
+  document.getElementById('yearStats').innerHTML = ys.length ? `
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+      <p class="font-extrabold text-sm mb-2">연도별 합계</p>
+      ${ys.map(y => `<div class="flex justify-between text-sm py-1 border-b border-slate-100 dark:border-slate-800 last:border-0">
+        <span class="font-bold">${y}년</span>
+        <span><span class="text-rose-600 dark:text-rose-400 font-semibold">낸 ${won(years[y].out)}</span>
+        <span class="text-slate-300 dark:text-slate-600 mx-1">|</span>
+        <span class="text-emerald-600 dark:text-emerald-400 font-semibold">받은 ${won(years[y].inn)}</span></span></div>`).join('')}
+    </div>` : '';
+}
+
+function setFormDir(d){
+  formDir = d;
+  const on = 'py-2.5 rounded-xl font-extrabold text-sm bg-indigo-600 text-white ring-2 ring-indigo-300 dark:ring-indigo-400';
+  const off = 'py-2.5 rounded-xl font-extrabold text-sm bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400';
+  document.getElementById('fDirOut').className = d === 'out' ? on : off;
+  document.getElementById('fDirIn').className = d === 'in' ? on : off;
+}
+function setAmount(n){ document.getElementById('fAmount').value = n; }
+
+function updateBalanceHint(){
+  const name = document.getElementById('fName').value.trim();
+  const hint = document.getElementById('balanceHint');
+  const exists = items.some(i => i.name === name);
+  if (!name || !exists) { hint.classList.add('hidden'); return; }
+  const b = personBalance(name);
+  hint.textContent = `${name}님: 받은 것 ${won(b.inn)} · 낸 것 ${won(b.out)}` +
+    (b.diff > 0 ? ` — ${won(b.diff)} 갚을 차례예요.` : b.diff < 0 ? ` — 낸 게 ${won(-b.diff)} 많아요.` : ' — 주고받은 금액이 같아요.');
+  hint.classList.remove('hidden');
+}
+document.getElementById('fName').addEventListener('input', updateBalanceHint);
+
+function openForm(id){
+  const it = id ? items.find(i => i.id === id) : null;
+  document.getElementById('formTitle').textContent = it ? '기록 수정' : '기록 추가';
+  document.getElementById('fId').value = it ? it.id : '';
+  setFormDir(it ? it.dir : 'out');
+  document.getElementById('fDate').value = it ? it.date : today();
+  document.getElementById('fType').value = it ? it.type : '결혼';
+  document.getElementById('fName').value = it ? it.name : '';
+  document.getElementById('fRel').value = it ? (it.rel || '') : '';
+  document.getElementById('fAmount').value = it ? it.amount : '';
+  document.getElementById('fAttend').checked = it ? !!it.attend : false;
+  document.getElementById('fMemo').value = it ? (it.memo || '') : '';
+  document.getElementById('deleteBtn').classList.toggle('hidden', !it);
+  updateBalanceHint();
+  document.getElementById('formModal').classList.remove('hidden');
+}
+function closeForm(){ document.getElementById('formModal').classList.add('hidden'); }
+
+function saveItem(){
+  const name = document.getElementById('fName').value.trim();
+  const amount = Number(document.getElementById('fAmount').value);
+  if (!name) { alert('이름을 입력해 주세요.'); return; }
+  if (!amount || amount <= 0) { alert('금액을 입력해 주세요.'); return; }
+  const data = {
+    dir: formDir,
+    date: document.getElementById('fDate').value || today(),
+    type: document.getElementById('fType').value,
+    name,
+    rel: document.getElementById('fRel').value.trim(),
+    amount,
+    attend: document.getElementById('fAttend').checked,
+    memo: document.getElementById('fMemo').value.trim()
+  };
+  const id = document.getElementById('fId').value;
+  if (id) {
+    const i = items.findIndex(x => x.id === id);
+    if (i >= 0) items[i] = { ...items[i], ...data };
+  } else {
+    items.push({ id: 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2,6), ...data });
+  }
+  save(); closeForm(); render();
+}
+function deleteItem(){
+  const id = document.getElementById('fId').value;
+  if (!confirm('이 기록을 삭제할까요?')) return;
+  items = items.filter(i => i.id !== id);
+  save(); closeForm(); render();
+}
+
+// ---------- 동기화 ----------
+function openSyncModal(){
+  document.getElementById('scriptUrl').value = safeGet(KEY_URL) || '';
+  document.getElementById('syncModal').classList.remove('hidden');
+}
+function closeSyncModal(){ document.getElementById('syncModal').classList.add('hidden'); }
+function setStatus(t){ document.getElementById('syncStatus').textContent = t; }
+function saveScriptUrl(){
+  safeSet(KEY_URL, document.getElementById('scriptUrl').value.trim());
+  setStatus('웹 앱 URL을 저장했어요.');
+}
+function scriptUrl(){ return (safeGet(KEY_URL) || document.getElementById('scriptUrl').value || '').trim(); }
+
+async function pullSheet(){
+  const url = scriptUrl();
+  if (!url) { setStatus('먼저 웹 앱 URL을 저장해 주세요.'); return; }
+  setStatus('시트에서 불러오는 중...');
+  try {
+    const res = await fetch(url);
+    const data = await res.json();
+    if (!Array.isArray(data.items)) throw new Error('형식이 올바르지 않아요.');
+    items = data.items.map((r, i) => ({
+      id: 'g' + i + '_' + String(r.date) + '_' + String(r.name),
+      date: String(r.date || ''), dir: r.dir === 'in' ? 'in' : 'out',
+      name: String(r.name || ''), rel: String(r.rel || ''), type: String(r.type || '기타'),
+      amount: Number(r.amount) || 0, attend: r.attend === true || r.attend === '참석' || r.attend === 'Y',
+      memo: String(r.memo || '')
+    })).filter(r => r.name);
+    save(); render(); closeSyncModal();
+  } catch(e){ setStatus('불러오기 실패: ' + e.message); }
+}
+async function pushSheet(){
+  const url = scriptUrl();
+  if (!url) { setStatus('먼저 웹 앱 URL을 저장해 주세요.'); return; }
+  if (!confirm(`앱 기록 ${items.length}건으로 시트 내용을 덮어쓸까요?`)) return;
+  setStatus('시트에 반영하는 중...');
+  try {
+    await fetch(url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ items: items.map(({id, ...rest}) => rest) }) });
+    setStatus(`반영 요청 완료 (${items.length}건). 시트에서 확인해 보세요.`);
+  } catch(e){ setStatus('반영 실패: ' + e.message); }
+}
+function copyScriptCode(){
+  const code = `const HEADER = ['날짜','방향','이름','관계','종류','금액','참석','메모'];
+function sheet_(){ const ss = SpreadsheetApp.getActiveSpreadsheet(); let sh = ss.getSheetByName('경조사'); if(!sh) sh = ss.insertSheet('경조사'); return sh; }
+function doGet(){
+  const sh = sheet_(); const last = sh.getLastRow(); const items = [];
+  if (last > 1) {
+    const rows = sh.getRange(2, 1, last - 1, 8).getValues();
+    rows.forEach(r => { if (!r[2]) return;
+      const d = r[0] instanceof Date ? Utilities.formatDate(r[0], 'Asia/Seoul', 'yyyy-MM-dd') : String(r[0]);
+      items.push({ date: d, dir: r[1] === '받은 것' ? 'in' : 'out', name: r[2], rel: r[3], type: r[4], amount: r[5], attend: r[6], memo: r[7] });
+    });
+  }
+  return ContentService.createTextOutput(JSON.stringify({ items })).setMimeType(ContentService.MimeType.JSON);
+}
+function doPost(e){
+  const data = JSON.parse(e.postData.contents); const sh = sheet_();
+  sh.clearContents();
+  sh.getRange(1, 1, 1, 8).setValues([HEADER]);
+  if (data.items && data.items.length) {
+    const rows = data.items.map(it => [it.date, it.dir === 'in' ? '받은 것' : '낸 것', it.name, it.rel || '', it.type || '', it.amount || 0, it.attend ? '참석' : '', it.memo || '']);
+    sh.getRange(2, 1, rows.length, 8).setValues(rows);
+  }
+  return ContentService.createTextOutput(JSON.stringify({ ok: true })).setMimeType(ContentService.MimeType.JSON);
+}`;
+  navigator.clipboard.writeText(code).then(() => setStatus('Apps Script 코드를 복사했어요. 시트 > 확장 프로그램 > Apps Script에 붙여넣으세요.'));
+}
+
+// ---------- CSV ----------
+function exportCsv(){
+  const head = '날짜,방향,이름,관계,종류,금액,참석,메모';
+  const rows = items.map(it => [it.date, it.dir === 'in' ? '받은 것' : '낸 것', it.name, it.rel||'', it.type, it.amount, it.attend ? '참석' : '', it.memo||'']
+    .map(v => `"${String(v).replace(/"/g,'""')}"`).join(','));
+  const blob = new Blob(['\ufeff' + head + '\n' + rows.join('\n')], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = '경조사장부.csv'; a.click();
+  URL.revokeObjectURL(a.href);
+}
+function importCsv(input){
+  const file = input.files[0]; if (!file) return;
+  file.text().then(text => {
+    const lines = text.replace(/^\ufeff/, '').trim().split(/\r?\n/).slice(1);
+    const parsed = lines.map((line, i) => {
+      const c = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g).map(s => s.replace(/,$/,'').replace(/^"|"$/g,'').replace(/""/g,'"'));
+      return { id: 'g' + Date.now().toString(36) + i, date: c[0], dir: c[1] === '받은 것' ? 'in' : 'out',
+        name: c[2], rel: c[3], type: c[4] || '기타', amount: Number(c[5]) || 0, attend: c[6] === '참석', memo: c[7] || '' };
+    }).filter(r => r.name);
+    if (!parsed.length) { alert('가져올 기록이 없어요.'); return; }
+    if (!confirm(`CSV 기록 ${parsed.length}건으로 현재 데이터를 교체할까요?`)) return;
+    items = parsed; save(); render(); closeSyncModal();
+  });
+  input.value = '';
+}
+
+load(); render();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
