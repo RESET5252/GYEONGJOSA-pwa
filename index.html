@@ -160,11 +160,17 @@ function safeGet(k){ try { return localStorage.getItem(k); } catch(e){ return nu
 function safeSet(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
 function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function won(n){ return Number(n||0).toLocaleString('ko-KR') + '원'; }
+function normDate(v){
+  const m = String(v ?? '').match(/(\d{4})[-./년 ]\s*(\d{1,2})[-./월 ]\s*(\d{1,2})/);
+  if (!m) return String(v ?? '').slice(0,10);
+  return m[1] + '-' + String(m[2]).padStart(2,'0') + '-' + String(m[3]).padStart(2,'0');
+}
 function today(){ const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
 
 function load(){
   try { items = JSON.parse(safeGet(KEY_DATA) || '[]'); } catch(e){ items = []; }
   if (!Array.isArray(items)) items = [];
+  items.forEach(it => { it.date = normDate(it.date); });
 }
 function save(){ safeSet(KEY_DATA, JSON.stringify(items)); }
 
@@ -222,7 +228,7 @@ function render(){
   let list = items.filter(it =>
     (dirFilter === 'all' || it.dir === dirFilter) &&
     (!q || it.name.includes(q) || (it.rel||'').includes(q) || (it.memo||'').includes(q)));
-  list.sort((a,b) => String(b.date).localeCompare(String(a.date)));
+  list.sort((a,b) => normDate(b.date).localeCompare(normDate(a.date)));
 
   const el = document.getElementById('list');
   if (!list.length) {
@@ -237,7 +243,7 @@ function render(){
             <div class="flex flex-wrap items-center gap-1.5 mb-1">
               <span class="text-[11px] font-bold px-2 py-0.5 rounded-md ${it.type==='장례' ? 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200' : 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'}">${esc(it.type)}</span>
               ${it.rel ? `<span class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">${esc(it.rel)}</span>` : ''}
-              <span class="text-[11px] text-slate-400 font-medium">${esc(it.date)}</span>
+              <span class="text-[11px] text-slate-400 font-medium">${esc(normDate(it.date))}</span>
               ${it.attend ? '<span class="text-[11px] text-slate-400">· 참석</span>' : ''}
             </div>
             <h3 class="font-extrabold">${esc(it.name)}</h3>
@@ -360,7 +366,7 @@ async function pullSheet(){
     if (!Array.isArray(data.items)) throw new Error('형식이 올바르지 않아요.');
     items = data.items.map((r, i) => ({
       id: 'g' + i + '_' + String(r.date) + '_' + String(r.name),
-      date: String(r.date || ''), dir: r.dir === 'in' ? 'in' : 'out',
+      date: normDate(r.date), dir: r.dir === 'in' ? 'in' : 'out',
       name: String(r.name || ''), rel: String(r.rel || ''), type: String(r.type || '기타'),
       amount: Number(r.amount) || 0, attend: r.attend === true || r.attend === '참석' || r.attend === 'Y',
       memo: String(r.memo || '')
