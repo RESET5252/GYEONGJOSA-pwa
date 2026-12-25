@@ -67,7 +67,7 @@ if (localStorage.getItem('gj_theme') === 'dark' || (!localStorage.getItem('gj_th
       <div class="grid grid-cols-2 gap-3">
         <div>
           <label class="block text-xs font-bold text-slate-500 mb-1">날짜</label>
-          <input id="fDate" type="date" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <input id="fDate" type="text" inputmode="numeric" placeholder="2026-12-25" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
         </div>
         <div>
           <label class="block text-xs font-bold text-slate-500 mb-1">종류</label>
@@ -161,9 +161,17 @@ function safeSet(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
 function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function won(n){ return Number(n||0).toLocaleString('ko-KR') + '원'; }
 function normDate(v){
-  const m = String(v ?? '').match(/(\d{4})[-./년 ]\s*(\d{1,2})[-./월 ]\s*(\d{1,2})/);
-  if (!m) return String(v ?? '').slice(0,10);
-  return m[1] + '-' + String(m[2]).padStart(2,'0') + '-' + String(m[3]).padStart(2,'0');
+  const str = String(v ?? '').trim();
+  let m = str.match(/(\d{4})[-./년 ]\s*(\d{1,2})[-./월 ]\s*(\d{1,2})/);
+  if (m) return m[1] + '-' + String(m[2]).padStart(2,'0') + '-' + String(m[3]).padStart(2,'0');
+  const months = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+  m = str.match(/(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(\d{1,2})[, ]+\s*(\d{4})/i);
+  if (m) return m[3] + '-' + String(months[m[1].toLowerCase()]).padStart(2,'0') + '-' + String(m[2]).padStart(2,'0');
+  m = str.match(/(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(\d{4})/i);
+  if (m) return m[3] + '-' + String(months[m[2].toLowerCase()]).padStart(2,'0') + '-' + String(m[1]).padStart(2,'0');
+  const d = new Date(str);
+  if (!isNaN(d)) return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  return str.slice(0,10);
 }
 function today(){ const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
 
@@ -244,7 +252,7 @@ function render(){
               <span class="text-[11px] font-bold px-2 py-0.5 rounded-md ${it.type==='장례' ? 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200' : 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'}">${esc(it.type)}</span>
               ${it.rel ? `<span class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">${esc(it.rel)}</span>` : ''}
               <span class="text-[11px] text-slate-400 font-medium">${esc(normDate(it.date))}</span>
-              ${it.attend ? '<span class="text-[11px] text-slate-400">· 참석</span>' : ''}
+              ${it.attend ? '<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-emerald-600 text-white">✓ 참석</span>' : ''}
             </div>
             <h3 class="font-extrabold">${esc(it.name)}</h3>
             ${it.memo ? `<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${esc(it.memo)}</p>` : ''}
@@ -319,7 +327,7 @@ function saveItem(){
   if (!amount || amount <= 0) { alert('금액을 입력해 주세요.'); return; }
   const data = {
     dir: formDir,
-    date: document.getElementById('fDate').value || today(),
+    date: normDate(document.getElementById('fDate').value) || today(),
     type: document.getElementById('fType').value,
     name,
     rel: document.getElementById('fRel').value.trim(),
