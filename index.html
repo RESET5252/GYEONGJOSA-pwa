@@ -25,6 +25,7 @@ if (localStorage.getItem('gj_theme') === 'dark' || (!localStorage.getItem('gj_th
     <div class="flex-1 min-w-0">
       <h1 class="font-extrabold text-lg leading-tight">경조사 장부</h1>
       <p class="text-[11px] text-slate-500 dark:text-slate-400">축의금 · 부의금 기록</p>
+      <p id="syncState" class="text-[11px] font-bold"></p>
     </div>
     <button onclick="openSyncModal()" class="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold" title="동기화·백업">동기화</button>
     <button onclick="toggleTheme()" class="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700" title="다크모드">🌓</button>
@@ -125,7 +126,7 @@ if (localStorage.getItem('gj_theme') === 'dark' || (!localStorage.getItem('gj_th
     <div class="space-y-4 text-sm">
       <div>
         <p class="font-bold mb-1">구글 시트 동기화</p>
-        <p class="text-xs text-slate-500 dark:text-slate-400 mb-2">Apps Script 웹 앱 URL을 저장하면 폰·PC에서 같은 데이터를 쓸 수 있어요.</p>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mb-2">Apps Script 웹 앱 URL을 저장하면 폰·PC에서 같은 데이터를 쓸 수 있어요. 기록이 바뀌면 약 1.5초 뒤 자동으로 시트에 반영되고, 앱을 열 때 시트에서 자동으로 불러옵니다. 이미 연결돼 있으면 새로 설정할 것은 없어요. 처음 열 때 이 기기와 시트 내용을 비교해, 같으면 바로 자동 동기화를 시작하고 다르면 어느 쪽도 덮지 않고 멈추니 아래 버튼으로 최신인 쪽을 골라 주세요. <b>시트에서 불러오기</b>는 이 기기 데이터를, <b>시트에 반영</b>은 시트 내용을 덮어씁니다.</p>
         <div class="flex gap-2">
           <input id="scriptUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
           <button onclick="saveScriptUrl()" class="px-3 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold shrink-0">저장</button>
@@ -136,6 +137,7 @@ if (localStorage.getItem('gj_theme') === 'dark' || (!localStorage.getItem('gj_th
         </div>
         <p id="syncStatus" class="text-[11px] text-slate-400 mt-2"></p>
         <button onclick="copyScriptCode()" class="mt-1 text-xs font-bold text-indigo-600 dark:text-indigo-400 underline">Apps Script 코드 복사</button>
+        <p class="text-[11px] text-slate-400 mt-2">자동 동기화 적용 버전 (v5)</p>
       </div>
       <hr class="border-slate-200 dark:border-slate-800">
       <div>
@@ -152,7 +154,7 @@ if (localStorage.getItem('gj_theme') === 'dark' || (!localStorage.getItem('gj_th
 </div>
 
 <script>
-const KEY_DATA = 'gj_data_v1', KEY_URL = 'gj_script_url';
+const KEY_DATA = 'gj_data_v1', KEY_URL = 'gj_script_url', KEY_READY = 'gj_sync_ready', KEY_DIRTY = 'gj_sync_dirty', KEY_CONFLICT = 'gj_sync_conflict', KEY_SYNC_AT = 'gj_sync_at';
 let items = [];
 let dirFilter = 'all', formDir = 'out';
 
@@ -180,7 +182,7 @@ function load(){
   if (!Array.isArray(items)) items = [];
   items.forEach(it => { it.date = normDate(it.date); });
 }
-function save(){ safeSet(KEY_DATA, JSON.stringify(items)); }
+function save(){ safeSet(KEY_DATA, JSON.stringify(items)); if (!suppressAuto) markDirty(); }
 
 function toggleTheme(){
   const dark = document.documentElement.classList.toggle('dark');
@@ -352,46 +354,173 @@ function deleteItem(){
 }
 
 // ---------- 동기화 ----------
+// 자동 동기화: 기록 변경 시 약 1.5초 뒤 반영(디바운스), 앱을 열 때 불러오기.
+// 이미 연결된 기기는 첫 실행 때 시트와 이 기기 내용을 비교해 같을 때만 자동 동기화를 켠다.
+// 다르면 어느 쪽도 덮지 않고 멈춰 사용자가 수동 버튼으로 최신인 쪽을 고르게 한다.
+let suppressAuto = false, autoTimer = null, syncing = false, checking = false, checkFailed = false;
+function syncReady(){ return safeGet(KEY_READY) === '1'; }
+function isDirty(){ return safeGet(KEY_DIRTY) === '1'; }
+function hasConflict(){ return safeGet(KEY_CONFLICT) === '1'; }
+function setSyncState(t, color){
+  const el = document.getElementById('syncState');
+  if (el) { el.textContent = t; el.style.color = color || ''; }
+}
+function refreshSyncState(){
+  if (!safeGet(KEY_URL)) setSyncState('동기화 미연결', '#94a3b8');
+  else if (hasConflict()) setSyncState('동기화 확인 필요', '#d97706');
+  else if (!syncReady()) setSyncState(checkFailed ? '동기화 확인 실패' : '동기화 확인 중...', checkFailed ? '#e11d48' : '#d97706');
+  else if (isDirty()) setSyncState('동기화 반영 대기·실패', '#e11d48');
+  else setSyncState('동기화됨', '#059669');
+}
+function markDirty(){
+  safeSet(KEY_DIRTY, '1');
+  refreshSyncState();
+  scheduleAutoPush();
+}
+function scheduleAutoPush(){
+  if (!safeGet(KEY_URL) || !syncReady()) return;
+  clearTimeout(autoTimer);
+  autoTimer = setTimeout(() => pushSheet(true), 1500);
+}
+function amountNum(v){ return Number(String(v ?? '').replace(/[^0-9.-]/g, '')) || 0; }
+function attendYes(v){ return v === true || v === '참석' || v === 'Y' || v === 'TRUE'; }
+function normItem(r){
+  return [normDate(r.date), r.dir === 'in' ? 'in' : 'out', String(r.name || '').trim(),
+    String(r.rel || '').trim(), String(r.type || '기타').trim() || '기타',
+    amountNum(r.amount), attendYes(r.attend) ? 1 : 0, String(r.memo || '').trim()];
+}
+function itemsSignature(list){
+  return JSON.stringify((list || []).filter(r => String(r.name || '').trim())
+    .map(r => JSON.stringify(normItem(r))).sort());
+}
+function applyPulled(data){
+  items = data.items.map((r, i) => ({
+    id: 'g' + i + '_' + String(r.date) + '_' + String(r.name),
+    date: normDate(r.date), dir: r.dir === 'in' ? 'in' : 'out',
+    name: String(r.name || '').trim(), rel: String(r.rel || '').trim(),
+    type: String(r.type || '기타').trim() || '기타',
+    amount: amountNum(r.amount), attend: attendYes(r.attend),
+    memo: String(r.memo || '').trim()
+  })).filter(r => r.name);
+}
+function markSynced(){
+  safeSet(KEY_READY, '1'); safeSet(KEY_DIRTY, '0'); safeSet(KEY_CONFLICT, '0');
+  safeSet(KEY_SYNC_AT, new Date().toISOString()); checkFailed = false;
+  refreshSyncState();
+}
 function openSyncModal(){
   document.getElementById('scriptUrl').value = safeGet(KEY_URL) || '';
+  if (hasConflict()) setStatus('이 기기와 시트 내용이 달라 자동 동기화를 멈췄어요. 이 기기가 최신이면 시트에 반영, 시트가 최신이면 시트에서 불러오기를 눌러 주세요.');
+  else if (safeGet(KEY_URL) && !syncReady() && checkFailed) setStatus('시트와 비교하지 못했어요. 연결을 확인하고 앱을 다시 열거나, 아래 버튼으로 최신인 쪽을 골라 주세요.');
   document.getElementById('syncModal').classList.remove('hidden');
 }
 function closeSyncModal(){ document.getElementById('syncModal').classList.add('hidden'); }
 function setStatus(t){ document.getElementById('syncStatus').textContent = t; }
 function saveScriptUrl(){
-  safeSet(KEY_URL, document.getElementById('scriptUrl').value.trim());
-  setStatus('웹 앱 URL을 저장했어요.');
+  const v = document.getElementById('scriptUrl').value.trim();
+  if (v !== (safeGet(KEY_URL) || '')) {
+    safeSet(KEY_READY, '0'); safeSet(KEY_CONFLICT, '0'); safeSet(KEY_SYNC_AT, '');
+    safeSet(KEY_DIRTY, '1'); checkFailed = false;
+  }
+  safeSet(KEY_URL, v);
+  refreshSyncState();
+  if (!v) { setStatus('웹 앱 URL을 지웠어요. 동기화가 꺼졌어요.'); return; }
+  if (syncReady()) { setStatus('웹 앱 URL을 저장했어요.'); return; }
+  setStatus('웹 앱 URL을 저장했어요. 시트와 비교해 자동 동기화를 시작할게요.');
+  checkBaseline();
 }
 function scriptUrl(){ return (safeGet(KEY_URL) || document.getElementById('scriptUrl').value || '').trim(); }
-
-async function pullSheet(){
-  const url = scriptUrl();
-  if (!url) { setStatus('먼저 웹 앱 URL을 저장해 주세요.'); return; }
-  setStatus('시트에서 불러오는 중...');
-  try {
-    const res = await fetch(url);
-    const data = await res.json();
-    if (!Array.isArray(data.items)) throw new Error('형식이 올바르지 않아요.');
-    items = data.items.map((r, i) => ({
-      id: 'g' + i + '_' + String(r.date) + '_' + String(r.name),
-      date: normDate(r.date), dir: r.dir === 'in' ? 'in' : 'out',
-      name: String(r.name || ''), rel: String(r.rel || ''), type: String(r.type || '기타'),
-      amount: Number(r.amount) || 0, attend: r.attend === true || r.attend === '참석' || r.attend === 'Y',
-      memo: String(r.memo || '')
-    })).filter(r => r.name);
-    save(); render(); closeSyncModal();
-  } catch(e){ setStatus('불러오기 실패: ' + e.message); }
+async function fetchSheetItems(url){
+  const res = await fetch(url);
+  const data = await res.json();
+  if (!Array.isArray(data.items)) throw new Error('형식이 올바르지 않아요.');
+  return data;
 }
-async function pushSheet(){
+// 첫 자동 동기화 전 안전 확인: 읽기만 하고, 같을 때만 자동 동기화를 켠다.
+async function checkBaseline(){
+  const url = safeGet(KEY_URL);
+  if (!url || syncReady() || checking) return;
+  checking = true; checkFailed = false;
+  setSyncState('동기화 확인 중...', '#d97706');
+  const snapshot = itemsSignature(items), snapshotCount = items.length;
+  try {
+    const data = await fetchSheetItems(url);
+    const sheetItems = data.items.filter(r => String(r.name || '').trim());
+    if (!sheetItems.length && snapshotCount) {
+      safeSet(KEY_CONFLICT, '1'); safeSet(KEY_DIRTY, '1');
+      setSyncState('빈 시트 보호됨 · 반영 필요', '#d97706');
+      setStatus('시트가 비어 있어 이 기기 데이터를 지키기 위해 불러오기를 중단했어요. 시트에 반영을 눌러 주세요.');
+      return;
+    }
+    if (itemsSignature(sheetItems) === snapshot) {
+      const editedDuringCheck = isDirty() && itemsSignature(items) !== snapshot;
+      markSynced();
+      if (editedDuringCheck) { safeSet(KEY_DIRTY, '1'); refreshSyncState(); scheduleAutoPush(); }
+      return;
+    }
+    if (!snapshotCount && !items.length && sheetItems.length) {
+      applyPulled(data);
+      suppressAuto = true; save(); suppressAuto = false;
+      render(); markSynced();
+      return;
+    }
+    safeSet(KEY_CONFLICT, '1');
+    setSyncState('동기화 확인 필요', '#d97706');
+    setStatus(`이 기기 기록 ${items.length}건과 시트 기록 ${sheetItems.length}건이 달라 자동 동기화를 멈췄어요. 이 기기가 최신이면 시트에 반영, 시트가 최신이면 시트에서 불러오기를 눌러 주세요.`);
+  } catch(e){
+    checkFailed = true;
+    setSyncState('동기화 확인 실패', '#e11d48');
+    setStatus('시트와 비교하지 못했어요: ' + e.message);
+  } finally { checking = false; }
+}
+async function pullSheet(auto){
   const url = scriptUrl();
-  if (!url) { setStatus('먼저 웹 앱 URL을 저장해 주세요.'); return; }
-  if (!confirm(`앱 기록 ${items.length}건으로 시트 내용을 덮어쓸까요?`)) return;
-  setStatus('시트에 반영하는 중...');
+  if (!url) { if (!auto) setStatus('먼저 웹 앱 URL을 저장해 주세요.'); return; }
+  if (auto && !syncReady()) return;
+  if (auto && isDirty()) { scheduleAutoPush(); return; }
+  if (!auto && !confirm('시트 내용으로 이 기기 데이터를 덮어쓸까요?\n시트가 비어 있으면 불러오기를 중단합니다.')) return;
+  if (!auto) setStatus('시트에서 불러오는 중...');
+  else setSyncState('동기화 불러오는 중...', '#d97706');
+  try {
+    const data = await fetchSheetItems(url);
+    const sheetItems = data.items.filter(r => String(r.name || '').trim());
+    if (!sheetItems.length && items.length) {
+      safeSet(KEY_CONFLICT, '1');
+      setStatus('시트가 비어 있어 이 기기 데이터를 지키기 위해 불러오기를 중단했어요. 시트에 반영을 눌러 주세요.');
+      setSyncState('빈 시트 보호됨 · 반영 필요', '#d97706');
+      return;
+    }
+    if (auto && isDirty()) { refreshSyncState(); scheduleAutoPush(); return; }
+    applyPulled(data);
+    suppressAuto = true; save(); suppressAuto = false;
+    render(); markSynced();
+    if (!auto) closeSyncModal();
+  } catch(e){
+    setSyncState('동기화 불러오기 실패', '#e11d48');
+    if (!auto) setStatus('불러오기 실패: ' + e.message);
+  }
+}
+async function pushSheet(auto){
+  const url = scriptUrl();
+  if (!url) { if (!auto) setStatus('먼저 웹 앱 URL을 저장해 주세요.'); return; }
+  if (auto && !syncReady()) return;
+  if (!auto && !confirm(`앱 기록 ${items.length}건으로 시트 내용을 덮어쓸까요?`)) return;
+  if (syncing) { scheduleAutoPush(); return; }
+  syncing = true;
+  const snapshot = itemsSignature(items);
+  setSyncState('동기화 반영 중...', '#d97706');
+  if (!auto) setStatus('시트에 반영하는 중...');
   try {
     await fetch(url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' },
       body: JSON.stringify({ items: items.map(({id, ...rest}) => rest) }) });
-    setStatus(`반영 요청 완료 (${items.length}건). 시트에서 확인해 보세요.`);
-  } catch(e){ setStatus('반영 실패: ' + e.message); }
+    markSynced();
+    if (itemsSignature(items) !== snapshot) { safeSet(KEY_DIRTY, '1'); refreshSyncState(); scheduleAutoPush(); }
+    if (!auto) setStatus(`반영 요청 완료 (${items.length}건). 시트에서 확인해 보세요.`);
+  } catch(e){
+    safeSet(KEY_DIRTY, '1');
+    setSyncState('동기화 반영 실패', '#e11d48');
+    if (!auto) setStatus('반영 실패: ' + e.message);
+  } finally { syncing = false; }
 }
 function copyScriptCode(){
   const code = `const HEADER = ['날짜','방향','이름','관계','종류','금액','참석','메모'];
@@ -446,7 +575,13 @@ function importCsv(input){
   input.value = '';
 }
 
-load(); render();
+load(); render(); refreshSyncState();
+if (safeGet(KEY_URL) && !syncReady()) checkBaseline();
+else if (syncReady()) { if (isDirty()) scheduleAutoPush(); else pullSheet(true); }
+window.addEventListener('online', () => {
+  if (safeGet(KEY_URL) && !syncReady()) checkBaseline();
+  else if (isDirty()) scheduleAutoPush();
+});
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
